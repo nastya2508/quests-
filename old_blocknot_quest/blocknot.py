@@ -1,47 +1,66 @@
-from dataclasses import dataclass, field
-from enum import Enum
-from datetime import datetime
 import csv
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any
+
 
 class Condition(Enum):
     NEW = "новий"
     USED = "уживаний"
     BROKEN = "зламаний"
 
-CONDITION_COEFFICIENTS = {
+    @classmethod
+    def from_str(cls, label: str) -> "Condition":
+        cleaned = label.strip().lower()
+        for member in cls:
+            if member.value == cleaned:
+                return member
+        raise ValueError(f"Невідомий стан предмета: {label}")
+
+
+CONDITION_MULTIPLIERS: dict[Condition, float] = {
     Condition.NEW: 1.0,
     Condition.USED: 0.7,
-    Condition.BROKEN: 0.3
+    Condition.BROKEN: 0.2,
 }
+
 
 @dataclass(order=True)
 class Item:
     category: str
     value: float
-    name: str = field(compare=False)
-    quantity: int = field(compare=False)
-    condition: Condition = field(compare=False)
-    location: str = field(compare=False)
-    date_added: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d"), compare=False)
+    name: str
+    quantity: int
+    condition: Condition
+    location: str
+    added_at: datetime = field(default_factory=datetime.now, compare=False)
 
     def total_value(self) -> float:
-        coef = CONDITION_COEFFICIENTS.get(self.condition, 1.0)
-        return self.quantity * self.value * coef
+        return self.quantity * self.value * CONDITION_MULTIPLIERS[self.condition]
 
     def __str__(self) -> str:
-        return f"[{self.category}] {self.name} ({self.quantity} шт.) - {self.value} грн/шт, стан: {self.condition.value}"
+        return (
+            f"[{self.category}] {self.name} ({self.quantity} шт.) - "
+            f"{self.value} грн/шт, стан: {self.condition.value}"
+        )
+
 
 @dataclass
 class Inventory:
     items: list[Item] = field(default_factory=list)
 
-    def add_item(self, item: Item):
+    def add_item(self, item: Item) -> None:
         if any(existing.name == item.name for existing in self.items):
-            raise ValueError(f"Предмет з назвою '{item.name}' вже існує на складі!")
+            raise ValueError(f"Предмет із назвою '{item.name}' вже існує на складі.")
         self.items.append(item)
 
-    def remove_item(self, name: str):
-        self.items = [item for item in self.items if item.name != name]
+    def remove_item(self, name: str) -> bool:
+        for idx, item in enumerate(self.items):
+            if item.name == name:
+                del self.items[idx]
+                return True
+        return False
 
     def find_by_category(self, category: str) -> list[Item]:
         return [item for item in self.items if item.category == category]
@@ -49,54 +68,72 @@ class Inventory:
     def total_inventory_value(self) -> float:
         return sum(item.total_value() for item in self.items)
 
-    def filter_items(self, **kwargs) -> list[Item]:
-        """Універсальна фільтрація за будь-якими полями"""
+    def filter_items(
+        self, sort_by: str | None = None, reverse: bool = False, **criteria: Any
+    ) -> list[Item]:
         result = self.items
-        for key, value in kwargs.items():
-            result = [item for item in result if getattr(item, key, None) == value]
-        return result
+        for attr, expected_val in criteria.items():
+            if attr not in Item.__dataclass_fields__:
+                raise AttributeError(f"Item не має поля '{attr}'")
+            result = [item for item in result if getattr(item, attr) == expected_val]
 
-    def sort_items(self):
-        """Сортування за категорією, а потім за ціною"""
-        self.items.sort()
+        if sort_by is not None:
+            result = sorted(result, key=lambda item: getattr(item, sort_by), reverse=reverse)
+        return list(result)
 
-    def export_summary(self) -> dict:
-        """Повертає кількість предметів по категоріях"""
-        summary = {}
+    def export_summary(self) -> dict[str, int]:
+        summary: dict[str, int] = {}
         for item in self.items:
             summary[item.category] = summary.get(item.category, 0) + item.quantity
         return summary
 
-    def save_to_csv(self, file_path: str):
-        with open(file_path, mode='w', encoding='utf-8', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(['name', 'category', 'quantity', 'value', 'condition', 'location', 'date_added'])
+    def save_to_csv(self, filepath: str) -> None:
+        with open(filepath, mode="w", encoding="utf-8", newline="") as file:
+            writer = csv.writer(file, delimiter=";")
             for item in self.items:
                 writer.writerow([
-                    item.name, item.category, item.quantity, item.value, 
-                    item.condition.value, item.location, item.date_added
+                    item.name,
+                    item.category,
+                    item.quantity,
+                    item.value,
+                    item.condition.value,
+                    item.location,
                 ])
 
-def load_from_csv(file_path: str) -> Inventory:
-    """Завантажує дані та повертає ізольований об'єкт Inventory без глобального стану"""
+
+def load_from_csv(filepath: str) -> Inventory:
     inventory = Inventory()
-    with open(file_path, mode='r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
+    with open(filepath, mode="r", encoding="utf-8", newline="") as file:
+        reader = csv.reader(file, delimiter=";")
         for row in reader:
-            cond_map = {"новий": Condition.NEW, "уживаний": Condition.USED, "зламаний": Condition.BROKEN}
-            condition = cond_map.get(row.get('condition', 'новий'), Condition.NEW)
-            
+            if not row:
+                continue
             item = Item(
-                name=row['name'],
-                category=row['category'],
-                quantity=int(row['quantity']),
-                value=float(row['value']),
-                condition=condition,
-                location=row['location'],
-                date_added=row.get('date_added', datetime.now().strftime("%Y-%m-%d"))
+                name=row[0],
+                category=row[1],
+                quantity=int(row[2]),
+                value=float(row[3]),
+                condition=Condition.from_str(row[4]),
+                location=row[5],
             )
-            try:
-                inventory.add_item(item)
-            except ValueError:
-                pass 
+            inventory.add_item(item)
     return inventory
+
+
+def load(f: str) -> Inventory:
+    return load_from_csv(f)
+
+
+def zvit(f: str) -> None:
+    inventory = load(f)
+    vsoho = inventory.total_inventory_value()
+
+    print("Барахла:", len(inventory.items))
+    for item in sorted(inventory.items, key=lambda t: t.location):
+        s = item.total_value()
+        print(item.location, "|", item.name, "|", item.quantity, "шт |", round(s, 2))
+    print("Разом:", round(vsoho, 2))
+
+
+if __name__ == "__main__":
+    zvit("barakhlo.csv")
