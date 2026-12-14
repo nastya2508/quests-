@@ -31,22 +31,11 @@ class BaseTemperatureLogService(TemperatureLogService):
         return [r for r in self._records if r.sensor_id == sensor_id]
 
 
-class TemperatureLogDecorator(TemperatureLogService):
-    def __init__(self, inner: TemperatureLogService) -> None:
-        self._inner = inner
-
-    def record_temperature(self, record: TemperatureRecord) -> None:
-        self._inner.record_temperature(record)
-
-    def get_readings(self, sensor_id: str) -> list[TemperatureRecord]:
-        return self._inner.get_readings(sensor_id)
-
-
-class RetryTemperatureLogDecorator(TemperatureLogDecorator):
+class RetryTemperatureLogDecorator(TemperatureLogService):
     def __init__(
         self, inner: TemperatureLogService, retries: int = 2, delay: float = 0.0
     ) -> None:
-        super().__init__(inner)
+        self._inner = inner
         self.retries = retries
         self.delay = delay
 
@@ -76,9 +65,9 @@ class RetryTemperatureLogDecorator(TemperatureLogDecorator):
         raise last_exc
 
 
-class CachingTemperatureLogDecorator(TemperatureLogDecorator):
+class CachingTemperatureLogDecorator(TemperatureLogService):
     def __init__(self, inner: TemperatureLogService) -> None:
-        super().__init__(inner)
+        self._inner = inner
         self._cache: dict[str, list[TemperatureRecord]] = {}
 
     def record_temperature(self, record: TemperatureRecord) -> None:
@@ -91,11 +80,11 @@ class CachingTemperatureLogDecorator(TemperatureLogDecorator):
         return list(self._cache[sensor_id])
 
 
-class LoggingTemperatureLogDecorator(TemperatureLogDecorator):
+class LoggingTemperatureLogDecorator(TemperatureLogService):
     def __init__(
         self, inner: TemperatureLogService, logs: list[str] | None = None
     ) -> None:
-        super().__init__(inner)
+        self._inner = inner
         self.logs: list[str] = logs if logs is not None else []
 
     def record_temperature(self, record: TemperatureRecord) -> None:

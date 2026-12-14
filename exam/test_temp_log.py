@@ -3,7 +3,6 @@ from temp_log import (
     CachingTemperatureLogDecorator,
     LoggingTemperatureLogDecorator,
     RetryTemperatureLogDecorator,
-    TemperatureLogDecorator,
     TemperatureLogService,
     TemperatureRecord,
 )
@@ -60,5 +59,11 @@ def test_decorator_combination_and_order():
 
 
 def test_single_level_inheritance_from_abc():
-    for cls in (BaseTemperatureLogService, TemperatureLogDecorator):
-        assert TemperatureLogService in cls.__bases__
+    classes = (
+        BaseTemperatureLogService,
+        RetryTemperatureLogDecorator,
+        CachingTemperatureLogDecorator,
+        LoggingTemperatureLogDecorator,
+    )
+    for cls in classes:
+        assert cls.__bases__ == (TemperatureLogService,)

@@ -3,7 +3,7 @@
 ## Вибір композиції та патерну Decorator
 У сервісі журналу температур складу глибока ієрархія наслідування та вшиті повтори запитів і кешування заважали змінам під час міграції на нову ERP-систему.
 Композиція дозволяє збирати потрібну поведінку з окремих об'єктів поверх спільного інтерфейсу `TemperatureLogService` (`ABC`), підключаючи або замінюючи обгортки без роздування ієрархії класів.
-`BaseTemperatureLogService` виконує лише базову роботу з записами й не знає про існування обгорток. Наслідування обмежене одним рівнем від абстрактного базового класу `TemperatureLogService`.
+`BaseTemperatureLogService` виконує лише базову роботу з записами й не знає про існування обгорток. Кожен клас (`BaseTemperatureLogService`, `RetryTemperatureLogDecorator`, `CachingTemperatureLogDecorator`, `LoggingTemperatureLogDecorator`) наслідується лише одним рівнем безпосередньо від `TemperatureLogService`.
 
 ## Застосування принципів SOLID
 - **SRP (Single Responsibility):** `BaseTemperatureLogService` відповідає лише за зберігання та отримання записів, `RetryTemperatureLogDecorator` — за повтори викликів при помилках, `CachingTemperatureLogDecorator` — за кешування та інвалідацію кешу, `LoggingTemperatureLogDecorator` — за логування.
